@@ -36,6 +36,15 @@ def message(raw):
                         and isinstance(part.get("text"), str))
     if not isinstance(body, str):
         return
+    if role == "user" and body.startswith("<send_user_message_question_reply>"):
+        payload = body.partition(">")[2].partition("</send_user_message_question_reply>")[0]
+        try:
+            pairs = json.loads(payload)
+            body = " ".join(f"Agent asked: {pair['question']} User answered: {pair['answer']}"
+                            for pair in pairs)
+        except (ValueError, KeyError, TypeError):
+            return
+        role = "Q&A"
     body = " ".join(body.split())
     if not body or body.startswith(("# AGENTS.md instructions", "<environment_context>",
                                     "<turn_aborted>", "<permissions instructions>")):
@@ -64,7 +73,7 @@ def search(terms, stream):
         positions = [lower.find(t) for t in terms if t in lower]
         if not positions:
             continue
-        score = len(positions) * 10 + 5 * (role == "user")
+        score = len(positions) * 10 + 5 * (role in ("user", "Q&A"))
         score += 2 * bool(re.search(r"\b(because|instead|decided|prefer|avoid|keep|chose|stick with)\b", lower))
         start = max(0, min(positions) - 150) if len(body) > 480 else 0
         excerpt = body[start:start + 480]
