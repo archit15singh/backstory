@@ -8,7 +8,7 @@ import re
 import sys
 
 
-def message(raw):
+def message(raw, user_only=False):
     try:
         row = json.loads(raw)
     except (ValueError, UnicodeError):
@@ -29,6 +29,8 @@ def message(raw):
     role = item.get("role")
     if role not in ("user", "assistant"):
         return
+    if user_only and role != "user":
+        return
     body = item.get("content", "")
     if isinstance(body, list):
         body = " ".join(part["text"] for part in body if isinstance(part, dict)
@@ -40,11 +42,12 @@ def message(raw):
         payload = body.partition(">")[2].partition("</send_user_message_question_reply>")[0]
         try:
             pairs = json.loads(payload)
-            body = " ".join(f"Agent asked: {pair['question']} User answered: {pair['answer']}"
+            body = " ".join(pair["answer"] if user_only else
+                            f"Agent asked: {pair['question']} User answered: {pair['answer']}"
                             for pair in pairs)
         except (ValueError, KeyError, TypeError):
             return
-        role = "Q&A"
+        role = "answer" if user_only else "Q&A"
     body = " ".join(body.split())
     if not body or body.startswith(("# AGENTS.md instructions", "<environment_context>",
                                     "<turn_aborted>", "<permissions instructions>")):
@@ -60,12 +63,12 @@ def roots():
                         claude / "projects") if p.is_dir()]
 
 
-def search(terms, stream):
+def search(terms, stream, user_only=False):
     unique = {}
     for line in stream:
         path, _, rest = line.partition(b"\0")
         number, _, raw = rest.partition(b":")
-        msg = message(raw)
+        msg = message(raw, user_only)
         if not msg:
             continue
         stamp, role, body = msg
@@ -73,7 +76,7 @@ def search(terms, stream):
         positions = [lower.find(t) for t in terms if t in lower]
         if not positions:
             continue
-        score = len(positions) * 10 + 5 * (role in ("user", "Q&A"))
+        score = len(positions) * 10 + 5 * (role in ("user", "Q&A", "answer"))
         score += 2 * bool(re.search(r"\b(because|instead|decided|prefer|avoid|keep|chose|stick with)\b", lower))
         start = max(0, min(positions) - 150) if len(body) > 480 else 0
         excerpt = body[start:start + 480]
@@ -92,13 +95,19 @@ def around(source, folders):
     if not number.isdigit() or path.suffix != ".jsonl" or not path.is_file() or not any(
             folder.resolve() in path.parents for folder in folders):
         raise SystemExit("Use a local session path:line from search results.")
-    target = int(number)
+    for index, turn in window(path, {int(number)}, 1200).items():
+        print(index, turn)
+
+
+def window(path, targets, limit):
+    """Collect overlapping three-turn windows in a single pass per file."""
     before = deque(maxlen=3)
-    found = False
-    after = 0
+    turns = {}
+    remaining = 0
+    last = max(targets)
     with path.open("rb") as stream:
         for index, raw in enumerate(stream, 1):
-            if index > target and not found:
+            if index > last and not remaining:
                 break
             if b'"role"' not in raw:
                 continue
@@ -106,35 +115,48 @@ def around(source, folders):
             if not msg:
                 continue
             stamp, role, body = msg
-            turn = f"{index} [{stamp} {role}] {body[:1200]}"
-            if index < target:
-                before.append(turn)
-            elif index == target:
-                found = True
-                print(*before, turn, sep="\n")
-            else:
-                print(turn)
-                after += 1
-                if after == 3:
-                    break
-
-    if not found:
+            turn = f"[{stamp} {role}] {body[:limit]}"
+            if index in targets:
+                turns.update(before)
+                turns[index] = turn
+                remaining = 3
+            elif remaining:
+                turns[index] = turn
+                remaining -= 1
+            before.append((index, turn))
+    if not targets.issubset(turns):
         raise SystemExit("No conversation message at this line.")
+    return turns
+
+
+def context(hits):
+    groups = {}
+    for _, _, path, line, _, _ in hits:
+        groups.setdefault(path, set()).add(line)
+    for path, lines in groups.items():
+        print(f"Context for {path}")
+        for index, turn in window(Path(path), lines, 240).items():
+            if index not in lines:
+                print(index, turn)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("terms", nargs="*", help="literal words or quoted phrases")
     parser.add_argument("--around", metavar="PATH:LINE", help="show nearby messages")
+    parser.add_argument("--user-only", action="store_true", help="match user text and answers only")
+    parser.add_argument("--context", action="store_true", help="include nearby turns from both speakers")
     args = parser.parse_args()
     if args.around:
         return around(args.around, roots())
     terms = sorted({t.lower().strip() for t in args.terms if t.strip()})
     if not terms:
         parser.error("Supply nonempty search terms.")
-    hits = search(terms, sys.stdin.buffer)
-    for _, stamp, path, line, role, body in hits[:5]:
+    hits = search(terms, sys.stdin.buffer, args.user_only)[:5]
+    for _, stamp, path, line, role, body in hits:
         print(f"{path}:{line} [{stamp} {role}] {body}")
+    if args.context:
+        context(hits)
     if not hits:
         print("No matching conversation messages.")
 

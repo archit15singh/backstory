@@ -35,4 +35,14 @@ DATA
 reply=$(search preview)
 [[ "$reply" == *"Q&A] Agent asked: Publish the preview? User answered: Keep it private."* ]] || { echo "Assertion failed at line $LINENO" >&2; exit 1; }
 [[ "$(search --around "$log:6")" == *"User answered: Keep it private."* ]] || { echo "Assertion failed at line $LINENO" >&2; exit 1; }
+users=$(search --user-only cache)
+[[ "$users" == *"Revisit"* && "$users" != *"Consider"* ]] || exit 1
+[[ "$(search --user-only preview)" == "No matching conversation messages." ]] || exit 1
+[[ "$(search --user-only private)" == *"answer] Keep it private."* ]] || exit 1
+batch=$(search --context --user-only cache private)
+[[ "$batch" == *"Consider"* && "$batch" == *"Later proposal"* && "$batch" != *hidden* ]] || exit 1
+[[ "$(grep -c 'Consider' <<< "$batch")" == 1 ]] || exit 1
+[[ "$(search --user-only --context private cache)" == "$batch" ]] || exit 1
+[[ "$(search --context absent)" == "No matching conversation messages." ]] || exit 1
+if search --user-only >/dev/null 2>&1; then exit 1; fi
 echo "Passed"

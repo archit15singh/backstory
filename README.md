@@ -49,8 +49,12 @@ The scripts read local files and print excerpts. They have no network calls, tel
 
 ```sh
 bash skills/backstory/scripts/search.sh "offline mode" cache
+bash skills/backstory/scripts/search.sh --context "offline mode" cache
+bash skills/backstory/scripts/search.sh --user-only --context "airplane mode" sync
 bash skills/backstory/scripts/search.sh --around "/path/from/result.jsonl:42"
 ```
+
+`--user-only` limits matches to user messages and answers to structured questions. If the first search misses, try a phrase from the original discussion. `--context` adds up to three turns on either side of each hit, including both speakers. Overlapping windows share lines. Nearby excerpts are capped at 240 characters each. Use `--around` for a longer view of one result.
 
 Keep results private. They may contain sensitive text or local paths.
 
