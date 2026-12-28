@@ -1,0 +1,59 @@
+# Backstory
+
+**Ask why you made a decision, even if you never wrote it down.**
+
+Backstory searches past Codex and Claude Code conversations on your machine. Your coding agent reads the relevant turns, reconstructs what you decided, and cites the evidence.
+
+> Why did we keep the cache local?
+
+An illustrative answer might look like this:
+
+> You needed the app to work offline. A server cache came up again after launch, but I found no approval to switch.
+>
+> March 4 · Codex · `session-a.jsonl:42`
+> May 12 · Claude Code · `session-b.jsonl:18`
+
+If the conversation only records the choice, the agent should say the reason is unknown.
+
+## Install
+
+Requires Bash, Python 3.9+ and [ripgrep](https://github.com/BurntSushi/ripgrep). From this repository, copy the skill into the directory for your agent. Use a fresh destination.
+
+```sh
+# Codex
+mkdir -p ~/.codex/skills
+cp -R skills/backstory ~/.codex/skills/
+
+# Claude Code
+mkdir -p ~/.claude/skills
+cp -R skills/backstory ~/.claude/skills/
+```
+
+Start a fresh session. Try `$backstory Why did we drop background sync?` in Codex or `/backstory Why did we drop background sync?` in Claude Code.
+
+For proactive recall, optionally add this line to your personal agent instructions:
+
+> Use Backstory before reopening a consequential decision when earlier constraints may still matter.
+
+## How it works
+
+1. The agent picks distinctive terms. Ripgrep searches local JSONL files under `~/.codex/sessions`, `~/.codex/archived_sessions`, and `~/.claude/projects`.
+2. Python selects conversation text, collapses duplicate excerpts and returns five matches. More matching terms rank higher. User messages and decision language get extra weight.
+3. The agent checks nearby turns and looks for later changes before answering. A suggestion from an assistant alone is insufficient evidence of your decision.
+
+Search is literal and spans projects. Use a project name or a distinctive phrase to narrow results. Missing logs, different wording and truncated excerpts can leave gaps.
+
+## Privacy
+
+The scripts read local files and print excerpts. They have no network calls, telemetry, database, or Git dependency. **Excerpts enter your agent's context.** If you use a hosted model, its provider can receive them. For fully offline use, run the search directly in a local terminal.
+
+```sh
+bash skills/backstory/scripts/search.sh "offline mode" cache
+bash skills/backstory/scripts/search.sh --around "/path/from/result.jsonl:42"
+```
+
+Keep results private. They may contain sensitive text or local paths.
+
+## Test
+
+Run `bash test.sh` from the repository root. It uses synthetic conversations in a temporary home directory.
