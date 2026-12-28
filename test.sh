@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated synthetic histories only.
+# Isolated synthetic histories and files only.
 set -euo pipefail
 HOME="$(mktemp -d)"
 export HOME
@@ -45,4 +45,34 @@ batch=$(search --context --user-only cache private)
 [[ "$(search --user-only --context private cache)" == "$batch" ]] || exit 1
 [[ "$(search --context absent)" == "No matching conversation messages." ]] || exit 1
 if search --user-only >/dev/null 2>&1; then exit 1; fi
+if command -v zstd >/dev/null && python3 -c "from compression import zstd" 2>/dev/null; then
+    zstd -q --rm "$log"
+    batch=$(search --user-only --context private)
+    [[ "$batch" == "$log.zst:6 "* && "$batch" == *"Consider"* ]] || exit 1
+    [[ "$(search --around "$log.zst:2")" == *"Keep the cache local"* ]] || exit 1
+    [[ "$(search --user-only offline | wc -l)" -eq 1 ]] || exit 1
+fi
+# Files are separate leads, even when session roots are missing.
+root="$HOME/odd place"
+mkdir -p "$root/.tools/deep" "$root/.git" "$root/node_modules" "$root/.ssh"
+printf 'intro\nCache local-first\ncache\n' > "$root/.tools/deep/SKILL.md"
+printf 'cache\n' > "$root/worker.py"
+printf 'cache\n' > "$root/my-cli"
+for name in .git/log node_modules/code.js .ssh/config .env.local copied.jsonl; do
+    echo 'cache local-first' > "$root/$name"
+done
+echo 'Revisit' > "$HOME/.claude/linked.md"
+ln -s "$HOME/.claude" "$root/link"
+echo 'ignored.md' > "$root/.ignore"
+echo 'Revisit' > "$root/ignored.md"
+[[ "$(search --user-only local-first)" == "No matching conversation messages." ]] || exit 1
+files=$(search --files "$root" cache LOCAL-FIRST)
+[[ "$files" == "$root/.tools/deep/SKILL.md:2"* && "$files" == *"$root/my-cli:1"* && "$files" == *"$root/worker.py:1"* ]] || exit 1
+[[ $(wc -l <<< "$files") -eq 3 && "$files" != *local-first* ]] || exit 1
+[[ "$(search --files "$root" Revisit)" == "No matching local files." ]] || exit 1
+if search --files "$root" 2>/dev/null; then exit 1; fi
+if search --files "$root/missing" cache 2>/dev/null; then exit 1; fi
+for i in {1..8}; do echo 'cache' > "$root/file$i"; done
+[[ $(search --files "$root" cache | wc -l) -eq 5 ]] || exit 1
+[[ "$(HOME="$root" search --files "$root" local-first)" == "$root/.tools/deep/SKILL.md:2" ]] || exit 1
 echo "Passed"
