@@ -33,7 +33,7 @@ Start a fresh session. Try `$backstory Why did we drop background sync?` in Code
 
 For proactive recall, optionally add this line to your personal agent instructions:
 
-> Use Backstory before reopening a consequential decision when earlier constraints may still matter.
+> For questions about my past choices, reasons or approvals, run Backstory’s bundled search and cite the original conversation. Skip routine edits and general explanations.
 
 ## How it works
 
