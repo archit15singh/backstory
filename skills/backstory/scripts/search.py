@@ -1,4 +1,4 @@
-"""Find conversation evidence in local Claude Code and Codex JSONL."""
+"""Search local Claude Code and Codex history or find supporting files."""
 import argparse
 from collections import deque
 import json
@@ -92,11 +92,21 @@ def search(terms, stream, user_only=False):
 def around(source, folders):
     path, _, number = source.rpartition(":")
     path = Path(path).resolve()
-    if not number.isdigit() or path.suffix != ".jsonl" or not path.is_file() or not any(
+    if not number.isdigit() or not path.name.endswith((".jsonl", ".jsonl.zst")) or not path.is_file() or not any(
             folder.resolve() in path.parents for folder in folders):
         raise SystemExit("Use a local session path:line from search results.")
     for index, turn in window(path, {int(number)}, 1200).items():
         print(index, turn)
+
+
+def open_log(path):
+    if path.suffix == ".zst":
+        try:
+            from compression import zstd
+        except ImportError:
+            raise SystemExit("Compressed context requires Python 3.14+ with Zstandard support.")
+        return zstd.open(path, "rb")
+    return path.open("rb")
 
 
 def window(path, targets, limit):
@@ -105,7 +115,7 @@ def window(path, targets, limit):
     turns = {}
     remaining = 0
     last = max(targets)
-    with path.open("rb") as stream:
+    with open_log(path) as stream:
         for index, raw in enumerate(stream, 1):
             if index > last and not remaining:
                 break
@@ -140,18 +150,38 @@ def context(hits):
                 print(index, turn)
 
 
+def local_files(stream):
+    """Rank file leads without emitting file contents."""
+    hits = {}
+    for row in stream:
+        path, sep, rest = row.partition(b"\0")
+        number, _, match = rest.partition(b":")
+        if sep and number.isdigit():
+            _, found = hits.setdefault(os.fsdecode(path), (int(number), set()))
+            found.add(match.rstrip().lower())
+    for path in sorted(hits, key=lambda p: (-len(hits[p][1]), p.count(os.sep), p))[:5]:
+        print(f"{path}:{hits[path][0]}")
+    if not hits:
+        print("No matching local files.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("terms", nargs="*", help="literal words or quoted phrases")
+    parser.add_argument("--files", metavar="DIR", help="recursively find supporting files under DIR")
     parser.add_argument("--around", metavar="PATH:LINE", help="show nearby messages")
     parser.add_argument("--user-only", action="store_true", help="match user text and answers only")
     parser.add_argument("--context", action="store_true", help="include nearby turns from both speakers")
     args = parser.parse_args()
+    if args.files is not None and (args.around or args.user_only or args.context):
+        parser.error("--files is a separate search. Omit session flags.")
     if args.around:
         return around(args.around, roots())
     terms = sorted({t.lower().strip() for t in args.terms if t.strip()})
     if not terms:
         parser.error("Supply nonempty search terms.")
+    if args.files is not None:
+        return local_files(sys.stdin.buffer)
     hits = search(terms, sys.stdin.buffer, args.user_only)[:5]
     for _, stamp, path, line, role, body in hits:
         print(f"{path}:{line} [{stamp} {role}] {body}")
