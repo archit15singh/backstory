@@ -75,4 +75,15 @@ if search --files "$root/missing" cache 2>/dev/null; then exit 1; fi
 for i in {1..8}; do echo 'cache' > "$root/file$i"; done
 [[ $(search --files "$root" cache | wc -l) -eq 5 ]] || exit 1
 [[ "$(HOME="$root" search --files "$root" local-first)" == "$root/.tools/deep/SKILL.md:2" ]] || exit 1
+# Standalone injected instructions must not displace decisions or enter context.
+cat > "$HOME/.codex/archived_sessions/noise.jsonl" <<'DATA'
+{"type":"user","message":{"role":"user","content":"<hook_prompt hook_run_id=\"stop\">injected</hook_prompt>"}}
+{"type":"user","message":{"role":"user","content":"<skill>injected</skill>"}}
+{"type":"user","message":{"role":"user","content":"<codex_internal_context source=\"goal\">injected</codex_internal_context>"}}
+{"type":"user","message":{"role":"user","content":"<codex_internal_context source=\"user_goal\">Keep previews local</codex_internal_context>"}}
+{"type":"user","message":{"role":"user","content":"Explain the <skill> tag."}}
+DATA
+[[ "$(search injected)" == "No matching conversation messages." ]] || exit 1
+clean=$(search --user-only --context previews)
+[[ "$clean" == *"Keep previews local"* && "$clean" == *"Explain the <skill>"* && "$clean" != *injected* ]] || exit 1
 echo "Passed"
