@@ -49,6 +49,14 @@ def message(raw, user_only=False):
             return
         role = "answer" if user_only else "Q&A"
     body = " ".join(body.split())
+    # Keep user-set goals and ordinary messages that quote these tags.
+    if role == "user" and (
+        (body.startswith("<hook_prompt ") and body.endswith("</hook_prompt>"))
+        or (body.startswith("<skill>") and body.endswith("</skill>"))
+        or (body.startswith('<codex_internal_context source="goal">')
+            and body.endswith("</codex_internal_context>"))
+    ):
+        return
     if not body or body.startswith(("# AGENTS.md instructions", "<environment_context>",
                                     "<turn_aborted>", "<permissions instructions>")):
         return
